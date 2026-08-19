@@ -112,6 +112,23 @@ class MainViewModel(
 
     private var timerJob: Job? = null
 
+    // --- Gemini Mental Wellbeing Chatbot ---
+    private val _selectedChatRole = MutableStateFlow(com.example.data.model.ChatCompanionRole.GENERAL)
+    val selectedChatRole: StateFlow<com.example.data.model.ChatCompanionRole> = _selectedChatRole.asStateFlow()
+
+    private val _isChatGenerating = MutableStateFlow(false)
+    val isChatGenerating: StateFlow<Boolean> = _isChatGenerating.asStateFlow()
+
+    private val _chatMessages = MutableStateFlow<List<com.example.data.model.ChatMessage>>(
+        listOf(
+            com.example.data.model.ChatMessage(
+                sender = com.example.data.model.ChatSender.BOT,
+                text = "Hello! I am your Worry Companion 🌿. Whenever anxious thoughts intrude, you don't have to carry them all day. We can park them for your scheduled Worry Time, explore cognitive reframing, or take a deep grounding breath together. How are you feeling right now?"
+            )
+        )
+    )
+    val chatMessages: StateFlow<List<com.example.data.model.ChatMessage>> = _chatMessages.asStateFlow()
+
     init {
         val onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         val loggedInUserId = prefs.getString(KEY_LOGGED_IN_USER_ID, null)
@@ -452,6 +469,114 @@ class MainViewModel(
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Data export failed: ${e.message}", e)
             }
+        }
+    }
+
+    // --- Chat Action Methods ---
+    fun setChatRole(role: com.example.data.model.ChatCompanionRole) {
+        _selectedChatRole.value = role
+        val roleIntro = when (role) {
+            com.example.data.model.ChatCompanionRole.GENERAL ->
+                "Switched to Mindful Companion mode 🌿. Ask me anything about managing anxiety, finding calm, or preparing for your day."
+            com.example.data.model.ChatCompanionRole.PARK_AND_DEFER ->
+                "Worry Postponer mode active 📌. Tell me what is weighing on you right now, and I will help you capture it so you can return to your day."
+            com.example.data.model.ChatCompanionRole.THOUGHT_REFRAMER ->
+                "Thought Detective mode active 🔍. Share a worrying thought (e.g. 'What if I fail?') and let's examine the evidence and cognitive distortions together."
+            com.example.data.model.ChatCompanionRole.GROUNDING_GUIDE ->
+                "Grounding Anchor mode active ⚓. We can do a 5-4-3-2-1 sensory scan, 4-7-8 breathing, or body relaxation."
+            com.example.data.model.ChatCompanionRole.SESSION_COACH ->
+                "Worry Session Coach active ⏱️. Let's review your parked concerns, separate the actionable from the uncontrollable, and build small steps."
+        }
+        _chatMessages.value = _chatMessages.value + com.example.data.model.ChatMessage(
+            sender = com.example.data.model.ChatSender.SYSTEM,
+            text = roleIntro
+        )
+    }
+
+    fun sendChatMessage(userText: String) {
+        if (userText.isBlank() || _isChatGenerating.value) return
+
+        val trimmed = userText.trim()
+        val userMsg = com.example.data.model.ChatMessage(
+            sender = com.example.data.model.ChatSender.USER,
+            text = trimmed
+        )
+        val currentList = _chatMessages.value + userMsg
+        _chatMessages.value = currentList
+        _isChatGenerating.value = true
+
+        val currentUserObj = _currentUser.value
+        val worryTime = currentUserObj?.worryTime ?: tempWorryTime
+        val worryZone = currentUserObj?.worryZone ?: tempWorryZone
+        val currentRole = _selectedChatRole.value
+
+        viewModelScope.launch {
+            try {
+                val responseText = com.example.data.remote.GeminiAnalyzer.sendChatMessage(
+                    conversationHistory = currentList,
+                    userMessage = trimmed,
+                    role = currentRole,
+                    worryTime = worryTime,
+                    worryZone = worryZone
+                )
+
+                // Check if this looks like a parkable worry so we can offer 1-tap parking
+                val shouldOfferParking = trimmed.length > 15 && (
+                    trimmed.lowercase().contains("worry") ||
+                    trimmed.lowercase().contains("afraid") ||
+                    trimmed.lowercase().contains("stress") ||
+                    trimmed.lowercase().contains("fear") ||
+                    trimmed.lowercase().contains("anxious") ||
+                    currentRole == com.example.data.model.ChatCompanionRole.PARK_AND_DEFER
+                )
+
+                val botMsg = com.example.data.model.ChatMessage(
+                    sender = com.example.data.model.ChatSender.BOT,
+                    text = responseText,
+                    extractedWorryTitle = if (shouldOfferParking) trimmed.take(45) else null,
+                    extractedWorryText = if (shouldOfferParking) trimmed else null
+                )
+
+                _chatMessages.value = _chatMessages.value + botMsg
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Chat response error: ${e.message}", e)
+                _chatMessages.value = _chatMessages.value + com.example.data.model.ChatMessage(
+                    sender = com.example.data.model.ChatSender.BOT,
+                    text = "I'm right here with you. Take a slow, grounding breath. You are safe in this moment, and your concerns can wait until your Worry Time."
+                )
+            } finally {
+                _isChatGenerating.value = false
+            }
+        }
+    }
+
+    fun clearChatMessages() {
+        val currentUserObj = _currentUser.value
+        val worryTime = currentUserObj?.worryTime ?: tempWorryTime
+        _chatMessages.value = listOf(
+            com.example.data.model.ChatMessage(
+                sender = com.example.data.model.ChatSender.BOT,
+                text = "Welcome back! I'm here to support your mental wellbeing. Your Worry Time is scheduled for $worryTime. How can I help you park thoughts or find calm right now?"
+            )
+        )
+    }
+
+    fun parkWorryFromChat(title: String, description: String, onSuccess: () -> Unit = {}) {
+        val user = _currentUser.value ?: return
+        val effectiveTitle = if (title.isBlank()) "Parked Worry" else title.trim()
+        val effectiveText = if (description.isBlank()) effectiveTitle else description.trim()
+
+        viewModelScope.launch {
+            repository.createWorry(
+                userId = user.userId,
+                title = effectiveTitle,
+                text = effectiveText
+            )
+            _chatMessages.value = _chatMessages.value + com.example.data.model.ChatMessage(
+                sender = com.example.data.model.ChatSender.SYSTEM,
+                text = "✅ Parked '$effectiveTitle' safely to your Worry Inbox! It will be waiting for your session at ${user.worryTime}."
+            )
+            onSuccess()
         }
     }
 }

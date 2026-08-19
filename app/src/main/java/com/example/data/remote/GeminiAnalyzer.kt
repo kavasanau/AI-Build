@@ -258,4 +258,158 @@ object GeminiAnalyzer {
             aiWeeklySummary = "This week, you took intentional control of your mental well-being by parking your worries until Worry Time. By observing themes of overgeneralization, you are teaching your mind that thoughts are not facts. Keep trusting this process."
         )
     }
+
+    /**
+     * Sends a multi-turn chat message to Gemini for mental wellbeing and Worry Time guidance.
+     */
+    suspend fun sendChatMessage(
+        conversationHistory: List<com.example.data.model.ChatMessage>,
+        userMessage: String,
+        role: com.example.data.model.ChatCompanionRole,
+        worryTime: String = "18:00",
+        worryZone: String = "Living Room"
+    ): String = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
+            Log.w(TAG, "Gemini API Key is placeholder. Using offline empathetic CBT response.")
+            return@withContext getFallbackChatResponse(userMessage, role, worryTime)
+        }
+
+        val systemInstructionText = """
+            You are "Worry Companion", a compassionate, CBT-informed mental health and anxiety management guide for the "Worry Time" app.
+            
+            Current Mode: ${role.title} (${role.subtitle})
+            Role Specifics: ${role.promptRoleDescription}
+            User's Scheduled Worry Time: $worryTime
+            User's Dedicated Worry Zone: $worryZone
+            
+            Core Principles:
+            1. Validate emotions with warmth, kindness, and psychological safety. Avoid robotic or cold phrasing.
+            2. Reinforce the Worry Time technique: when worries intrude during the day, we write them down ("park them") and postpone dwelling on them until our designated Worry Time ($worryTime).
+            3. Keep responses conversational, concise (2-4 short paragraphs maximum or bullet points), easily digestible for someone feeling overwhelmed.
+            4. Help identify cognitive distortions (e.g., catastrophizing, mind-reading, fortune-telling) with gentle curiosity rather than judgment.
+            5. Provide interactive grounding exercises (like 5-4-3-2-1 sensory checks or 4-7-8 breathing) if the user describes acute stress or panic.
+            6. Suggest a clear 1-line title if they want to park a specific worry.
+        """.trimIndent()
+
+        // Build contents for multi-turn history (up to last 10 messages for context)
+        val contents = mutableListOf<Content>()
+        val recentHistory = conversationHistory.takeLast(10)
+        
+        for (msg in recentHistory) {
+            when (msg.sender) {
+                com.example.data.model.ChatSender.USER -> {
+                    contents.add(Content(parts = listOf(Part(text = msg.text)), role = "user"))
+                }
+                com.example.data.model.ChatSender.BOT -> {
+                    contents.add(Content(parts = listOf(Part(text = msg.text)), role = "model"))
+                }
+                com.example.data.model.ChatSender.SYSTEM -> {
+                    // Skip system tags or append as user context
+                }
+            }
+        }
+        
+        // Add current user message
+        contents.add(Content(parts = listOf(Part(text = userMessage)), role = "user"))
+
+        try {
+            val request = GenerateContentRequest(
+                contents = contents,
+                generationConfig = GenerationConfig(temperature = 0.7f, maxOutputTokens = 600),
+                systemInstruction = Content(parts = listOf(Part(text = systemInstructionText)))
+            )
+
+            val response = RetrofitClient.service.generateContentWithModel(
+                model = "gemini-2.5-flash",
+                apiKey = apiKey,
+                request = request
+            )
+
+            val reply = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text?.trim()
+            if (!reply.isNullOrEmpty()) {
+                return@withContext reply
+            }
+            getFallbackChatResponse(userMessage, role, worryTime)
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini Chat API call error: ${e.message}", e)
+            getFallbackChatResponse(userMessage, role, worryTime)
+        }
+    }
+
+    private fun getFallbackChatResponse(
+        userMessage: String,
+        role: com.example.data.model.ChatCompanionRole,
+        worryTime: String
+    ): String {
+        val lower = userMessage.lowercase()
+        return when {
+            lower.contains("5-4-3-2-1") || lower.contains("ground") || lower.contains("panic") || lower.contains("breathe") || role == com.example.data.model.ChatCompanionRole.GROUNDING_GUIDE -> {
+                """
+                🌿 Let's pause and ground ourselves right now with the **5-4-3-2-1 Sensory Exercise**:
+
+                Take a slow, deep breath in through your nose for 4 seconds... and let it out gently. Now look around your space:
+                • 👁️ **5 things you can see** (e.g., a lamp, a shadow, your phone, the floor, a picture)
+                • ✋ **4 things you can touch/feel** (e.g., the texture of your shirt, the surface of the desk, feet on the floor)
+                • 👂 **3 things you can hear** (e.g., distant traffic, hum of a fan, your own breath)
+                • 👃 **2 things you can smell** (e.g., fresh air, coffee, your hand soap)
+                • 👅 **1 thing you can taste** (e.g., mint, water, or the clean taste of your mouth)
+
+                Notice how your body is safe in this exact second. What is one thing you can see right now?
+                """.trimIndent()
+            }
+            lower.contains("park") || lower.contains("postpone") || lower.contains("stop thinking") || lower.contains("can't stop") || role == com.example.data.model.ChatCompanionRole.PARK_AND_DEFER -> {
+                """
+                I hear how heavy and urgent this thought feels right now. Remember: **your brain wants to solve it immediately, but dwelling on it now won't resolve it faster.**
+
+                📌 **Let's park this worry together:**
+                1. Give this worry a quick name (e.g., *"Concern about upcoming presentation"*).
+                2. Tap the **Park as Worry** button below to deposit it safely in your Worry Inbox.
+                3. Tell your mind: *"I've safely stored this. I will give it my full attention at $worryTime in my Worry Zone."*
+
+                Would you like me to help you summarize this into a quick 1-line note to park?
+                """.trimIndent()
+            }
+            lower.contains("reframe") || lower.contains("distortion") || lower.contains("worst case") || lower.contains("catastroph") || role == com.example.data.model.ChatCompanionRole.THOUGHT_REFRAMER -> {
+                """
+                Let's put on our **Thought Detective** hat and look at this thought with gentle curiosity 🔍.
+
+                Often our anxious mind jumps to:
+                • **Catastrophizing**: Assuming the worst possible outcome will definitely happen.
+                • **Fortune Telling**: Predicting future disaster without solid proof.
+                • **Mind Reading**: Assuming others are thinking negatively of us.
+
+                Ask yourself:
+                1. *"What is the concrete factual evidence for and against this fear?"*
+                2. *"What is a more realistic, middle-ground outcome?"*
+                3. *"If a good friend was facing this, what loving advice would I give them?"*
+
+                Tell me more about what your mind is telling you will happen.
+                """.trimIndent()
+            }
+            lower.contains("session") || lower.contains("review") || role == com.example.data.model.ChatCompanionRole.SESSION_COACH -> {
+                """
+                Welcome to your **Worry Time Coaching**! ⏱️
+
+                During your session, we use the **Action vs. Acceptance Filter**:
+                • 🛠️ **Actionable**: Is there a concrete step within your control you can do in under 10 minutes or schedule for this week?
+                • 🌊 **Non-Actionable (Uncontrollable)**: Is this about future unknowns, other people's choices, or past events? For these, we practice intentional acceptance and letting go.
+
+                Which worry would you like to explore first today?
+                """.trimIndent()
+            }
+            else -> {
+                """
+                Thank you for sharing that with me. It is completely normal and human to feel uncertain or overwhelmed when thoughts begin to swirl.
+
+                Remember the core rule of **Worry Time**: You don't have to carry this worry all day. By acknowledging it, writing it down, and giving yourself permission to postpone it until $worryTime, you protect your peace right now.
+
+                How can I support you most in this moment?
+                • 🌿 **Do a quick 2-minute grounding exercise**
+                • 📥 **Park this worry into your Inbox**
+                • 🔍 **Reframe this specific thought together**
+                """.trimIndent()
+            }
+        }
+    }
 }

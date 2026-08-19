@@ -18,13 +18,15 @@ data class Part(
 
 @JsonClass(generateAdapter = true)
 data class Content(
-    val parts: List<Part>
+    val parts: List<Part>,
+    val role: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class GenerationConfig(
     val responseMimeType: String? = null,
-    val temperature: Float? = null
+    val temperature: Float? = null,
+    val maxOutputTokens: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -45,8 +47,15 @@ data class GenerateContentResponse(
 )
 
 interface GeminiApiService {
-    @POST("v1beta/models/gemini-3.5-flash:generateContent")
+    @POST("v1beta/models/gemini-2.5-flash:generateContent")
     suspend fun generateContent(
+        @Query("key") apiKey: String,
+        @Body request: GenerateContentRequest
+    ): GenerateContentResponse
+
+    @POST("v1beta/models/{model}:generateContent")
+    suspend fun generateContentWithModel(
+        @retrofit2.http.Path("model") model: String,
         @Query("key") apiKey: String,
         @Body request: GenerateContentRequest
     ): GenerateContentResponse

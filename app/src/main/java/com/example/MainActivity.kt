@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(intent) {
                 val actionToSession = intent.getBooleanExtra("navigate_to_session", false)
                 if (actionToSession) {
-                    selectedTab = 3 // Switch to Worry Reflection session tab automatically!
+                    selectedTab = 4 // Switch to Worry Reflection session tab automatically!
                 }
             }
 
@@ -84,30 +84,36 @@ class MainActivity : ComponentActivity() {
                                         NavigationBarItem(
                                             selected = selectedTab == 1,
                                             onClick = { selectedTab = 1 },
-                                            icon = { Icon(Icons.Default.AddCircleOutline, contentDescription = "Park new worry") },
-                                            label = { Text("Park") }
+                                            icon = { Icon(Icons.Default.Spa, contentDescription = "Worry Companion Chat") },
+                                            label = { Text("Chat") }
                                         )
                                         NavigationBarItem(
                                             selected = selectedTab == 2,
                                             onClick = { selectedTab = 2 },
-                                            icon = { Icon(Icons.Default.Inbox, contentDescription = "WorryInbox list") },
-                                            label = { Text("Inbox") }
+                                            icon = { Icon(Icons.Default.AddCircleOutline, contentDescription = "Park new worry") },
+                                            label = { Text("Park") }
                                         )
                                         NavigationBarItem(
                                             selected = selectedTab == 3,
                                             onClick = { selectedTab = 3 },
-                                            icon = { Icon(Icons.Default.Alarm, contentDescription = "Reflection Sessions") },
-                                            label = { Text("Session") }
+                                            icon = { Icon(Icons.Default.Inbox, contentDescription = "WorryInbox list") },
+                                            label = { Text("Inbox") }
                                         )
                                         NavigationBarItem(
                                             selected = selectedTab == 4,
                                             onClick = { selectedTab = 4 },
-                                            icon = { Icon(Icons.Default.Analytics, contentDescription = "Weekly Reflection Analytics") },
-                                            label = { Text("Weekly") }
+                                            icon = { Icon(Icons.Default.Alarm, contentDescription = "Reflection Sessions") },
+                                            label = { Text("Session") }
                                         )
                                         NavigationBarItem(
                                             selected = selectedTab == 5,
                                             onClick = { selectedTab = 5 },
+                                            icon = { Icon(Icons.Default.Analytics, contentDescription = "Weekly Reflection Analytics") },
+                                            label = { Text("Weekly") }
+                                        )
+                                        NavigationBarItem(
+                                            selected = selectedTab == 6,
+                                            onClick = { selectedTab = 6 },
                                             icon = { Icon(Icons.Default.Settings, contentDescription = "Settings and schedules") },
                                             label = { Text("Settings") }
                                         )
@@ -122,24 +128,29 @@ class MainActivity : ComponentActivity() {
                                     when (tabIndex) {
                                         0 -> DashboardScreen(
                                             viewModel = viewModel,
-                                            onNavigateToAddText = { selectedTab = 1 },
-                                            onNavigateToAddVoice = { selectedTab = 1 },
-                                            onNavigateToSession = { selectedTab = 3 }
+                                            onNavigateToAddText = { selectedTab = 2 },
+                                            onNavigateToAddVoice = { selectedTab = 2 },
+                                            onNavigateToSession = { selectedTab = 4 },
+                                            onNavigateToChat = { selectedTab = 1 }
                                         )
-                                        1 -> CaptureWorryScreen(
+                                        1 -> WorryCompanionChatScreen(
                                             viewModel = viewModel,
-                                            onWorrySaved = { selectedTab = 2 } // Go to Inbox upon saving!
+                                            onNavigateToInbox = { selectedTab = 3 }
                                         )
-                                        2 -> WorryInboxScreen(
+                                        2 -> CaptureWorryScreen(
+                                            viewModel = viewModel,
+                                            onWorrySaved = { selectedTab = 3 } // Go to Inbox upon saving!
+                                        )
+                                        3 -> WorryInboxScreen(
                                             viewModel = viewModel
                                         )
-                                        3 -> WorrySessionScreen(
+                                        4 -> WorrySessionScreen(
                                             viewModel = viewModel
                                         )
-                                        4 -> WeeklyReflectionScreen(
+                                        5 -> WeeklyReflectionScreen(
                                             viewModel = viewModel
                                         )
-                                        5 -> SettingsScreen(
+                                        6 -> SettingsScreen(
                                             viewModel = viewModel
                                         )
                                     }
