@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.ChatCompanionRole
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSender
+import com.example.ui.components.GuidedBreathingExercise
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -48,6 +49,7 @@ fun WorryCompanionChatScreen(
     val focusManager = LocalFocusManager.current
 
     var showClearDialog by remember { mutableStateOf(false) }
+    var showBreathingSheet by remember { mutableStateOf(false) }
     var parkDialogMessage by remember { mutableStateOf<ChatMessage?>(null) }
 
     // Auto-scroll when messages change or generation starts
@@ -106,6 +108,13 @@ fun WorryCompanionChatScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showBreathingSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Spa,
+                            contentDescription = "Guided Breathing",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = { showClearDialog = true }) {
                         Icon(
                             imageVector = Icons.Outlined.RestartAlt,
@@ -349,6 +358,27 @@ fun WorryCompanionChatScreen(
                 }
             }
         )
+    }
+
+    // Guided Breathing Bottom Sheet
+    if (showBreathingSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBreathingSheet = false },
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .navigationBarsPadding()
+            ) {
+                GuidedBreathingExercise(
+                    onCompleteOrDismiss = { showBreathingSheet = false },
+                    actionButtonText = "Return to Conversation"
+                )
+            }
+        }
     }
 }
 

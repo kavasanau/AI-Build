@@ -41,5 +41,24 @@ class ExampleRobolectricTest {
     assertTrue(roles.contains(ChatCompanionRole.GROUNDING_GUIDE))
     assertTrue(roles.contains(ChatCompanionRole.SESSION_COACH))
   }
+
+  @Test
+  fun `verify breathing patterns configurations`() {
+    val box = com.example.ui.components.BreathingPattern.BOX_BREATHING
+    assertEquals(4, box.inhaleSec)
+    assertEquals(4, box.holdInSec)
+    assertEquals(4, box.exhaleSec)
+    assertEquals(4, box.holdOutSec)
+
+    val relax478 = com.example.ui.components.BreathingPattern.RELAX_4_7_8
+    assertEquals(4, relax478.inhaleSec)
+    assertEquals(7, relax478.holdInSec)
+    assertEquals(8, relax478.exhaleSec)
+    assertEquals(0, relax478.holdOutSec)
+
+    val calm46 = com.example.ui.components.BreathingPattern.CALM_4_6
+    assertEquals(4, calm46.inhaleSec)
+    assertEquals(6, calm46.exhaleSec)
+  }
 }
 

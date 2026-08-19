@@ -35,10 +35,11 @@ The app is designed to degrade gracefully: if there's no Gemini API key configur
 |---|---|
 | **Onboarding** | Set worry time, worry zone (e.g. "Living Room"), and notification preferences |
 | **Auth** | Sign up / sign in (email + password) |
-| **Dashboard** | Home base — quick-add a worry (text or voice), see today's snapshot |
+| **Dashboard** | Home base — quick-add a worry (text or voice), see today's snapshot, launch companion |
+| **Worry Companion** | AI-driven CBT chat companion for grounding, reframing, and parking racing thoughts |
 | **Capture Worry** | Text or voice entry, with audio recording/playback |
 | **Worry Inbox** | List of all parked worries with status: New, Reviewed, Action Planned, Resolved |
-| **Worry Session** | The scheduled daily sit-down to process the day's worries |
+| **Worry Session** | Daily sit-down with pre-session guided breathing regulation & timers to process worries |
 | **Weekly Reflection** | AI-generated weekly emotional summary and recurring themes, with a simple trend visualization |
 | **Settings** | Worry time, worry zone, session duration, notifications, dark mode |
 

@@ -9,9 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.VolumeMute
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.GuidedBreathingExercise
 import com.example.ui.viewmodel.MainViewModel
 
 @Composable
@@ -30,6 +29,9 @@ fun WorrySessionScreen(viewModel: MainViewModel) {
     val totalDuration by viewModel.sessionTotalDuration.collectAsState()
     val worries by viewModel.rawWorries.collectAsState()
     val aiSummary by viewModel.sessionSummary.collectAsState()
+
+    var showPreSessionBreathing by remember { mutableStateOf(false) }
+    var showActiveBreathingModal by remember { mutableStateOf(false) }
 
     val pendingWorries = remember(worries) {
         worries.filter { it.status == "New" || it.status == "Reviewed" }
@@ -71,78 +73,148 @@ fun WorrySessionScreen(viewModel: MainViewModel) {
         )
 
         if (!timerActive) {
-            // Setup Screen - Pick duration to start
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            if (showPreSessionBreathing) {
+                // Pre-session guided breathing warm-up
+                GuidedBreathingExercise(
+                    onCompleteOrDismiss = {
+                        showPreSessionBreathing = false
+                        viewModel.startWorrySession(selectedDuration)
+                    },
+                    actionButtonText = "Begin $selectedDuration-Min Session"
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+            } else {
+                // Setup Screen - Warm up card + Pick duration to start
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                    onClick = { showPreSessionBreathing = true }
                 ) {
-                    Icon(
-                        Icons.Default.NotificationsActive,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        "Set Reflection Alarm Timer",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Text(
-                        "How many minutes of dedicated presence do you need today?",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.secondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 20.dp)
-                    )
-
-                    // Selection buttons
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        durations.forEach { mins ->
-                            val active = selectedDuration == mins
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .background(
-                                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { selectedDuration = mins }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${mins}M",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Spa,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pre-Session Grounding Breath",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Regulate anxiety & somatic tension before opening today's worries.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { showPreSessionBreathing = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("Breathe", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = { viewModel.startWorrySession(selectedDuration) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Start Reflection Session", fontWeight = FontWeight.Bold)
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            "Set Reflection Alarm Timer",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            "How many minutes of dedicated presence do you need today?",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.secondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 20.dp)
+                        )
+
+                        // Selection buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            durations.forEach { mins ->
+                                val active = selectedDuration == mins
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .background(
+                                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable { selectedDuration = mins }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${mins}M",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Button(
+                            onClick = { showPreSessionBreathing = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Spa, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ground & Start Session", fontWeight = FontWeight.Bold)
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        TextButton(
+                            onClick = { viewModel.startWorrySession(selectedDuration) }
+                        ) {
+                            Text("Skip Breathing & Start Timer Directly", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -189,17 +261,40 @@ fun WorrySessionScreen(viewModel: MainViewModel) {
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(
-                        onClick = { viewModel.stopWorrySession() },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("End Session", fontWeight = FontWeight.Bold, color = Color.White)
+                        OutlinedButton(
+                            onClick = { showActiveBreathingModal = !showActiveBreathingModal },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Spa, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (showActiveBreathingModal) "Hide Breath" else "Reset Breath", fontSize = 12.sp)
+                        }
+
+                        Button(
+                            onClick = { viewModel.stopWorrySession() },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("End Session", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                        }
                     }
                 }
+            }
+
+            if (showActiveBreathingModal) {
+                Spacer(modifier = Modifier.height(16.dp))
+                GuidedBreathingExercise(
+                    onCompleteOrDismiss = { showActiveBreathingModal = false },
+                    actionButtonText = "Resume Reflections"
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -282,3 +377,4 @@ fun WorrySessionScreen(viewModel: MainViewModel) {
         Spacer(modifier = Modifier.height(32.dp))
     }
 }
+
