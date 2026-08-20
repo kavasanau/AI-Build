@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.PostAdd
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.TimerOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.WorryEntity
+import com.example.data.local.WorryScheduleEntity
 import com.example.ui.viewmodel.MainViewModel
 import java.util.Calendar
 
@@ -35,6 +38,7 @@ fun DashboardScreen(
 ) {
     val user by viewModel.currentUser.collectAsState()
     val worries by viewModel.rawWorries.collectAsState()
+    val todaySchedule by viewModel.todaySchedule.collectAsState()
     var showQuickAddMenu by remember { mutableStateOf(false) }
 
     // Dynamic greeting based on time of day
@@ -173,7 +177,70 @@ fun DashboardScreen(
                 MetricCard(title = "Pending", value = "$pending", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.secondary)
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Today's Scheduled Worry Time Banner
+            val currentSlot = todaySchedule?.timeSlot ?: user?.worryTime ?: "18:00"
+            val currentZone = todaySchedule?.worryZone ?: user?.worryZone ?: "Living Room"
+            val isEnabledToday = todaySchedule?.isEnabled ?: true
+            val currentDayName = remember { java.text.SimpleDateFormat("EEEE", java.util.Locale.ENGLISH).format(java.util.Date()) }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isEnabledToday) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(
+                                color = if (isEnabledToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                shape = RoundedCornerShape(12.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isEnabledToday) Icons.Default.Schedule else Icons.Default.TimerOff,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isEnabledToday) "Today's Worry Time ($currentDayName)" else "No Worry Time Today ($currentDayName)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (isEnabledToday) "$currentSlot • $currentZone (${todaySchedule?.durationMinutes ?: 30} mins)"
+                            else "Parked worries will defer to next scheduled session",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (isEnabledToday) {
+                        FilledTonalButton(
+                            onClick = onNavigateToSession,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Start", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Quick Worry Session trigger Banner
             if (pending > 0) {

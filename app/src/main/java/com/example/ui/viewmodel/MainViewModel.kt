@@ -12,6 +12,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.UserEntity
 import com.example.data.local.WeeklyInsightEntity
 import com.example.data.local.WorryEntity
+import com.example.data.local.WorryScheduleEntity
+import com.example.data.local.MoodLogEntity
+import com.example.data.local.MoodState
 import com.example.data.repository.WorryRepository
 import com.example.util.AudioRecorder
 import com.example.util.NotificationScheduler
@@ -23,6 +26,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
 class MainViewModel(
     application: Application,
@@ -83,6 +90,38 @@ class MainViewModel(
     // --- Weekly Insights ---
     private val _weeklyInsights = MutableStateFlow<List<WeeklyInsightEntity>>(emptyList())
     val weeklyInsights: StateFlow<List<WeeklyInsightEntity>> = _weeklyInsights.asStateFlow()
+
+    // --- Worry Schedules Store (Per Day) ---
+    private val _schedules = MutableStateFlow<List<WorryScheduleEntity>>(emptyList())
+    val schedules: StateFlow<List<WorryScheduleEntity>> = _schedules.asStateFlow()
+
+    // --- Mood Tracking & Reflection StateFlows ---
+    private val _moodLogs = MutableStateFlow<List<MoodLogEntity>>(emptyList())
+    val moodLogs: StateFlow<List<MoodLogEntity>> = _moodLogs.asStateFlow()
+
+    val latestMoodLog: StateFlow<MoodLogEntity?> = _moodLogs.map { it.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _activeSessionId = MutableStateFlow<String?>(null)
+    val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
+
+    private val _activeSessionPreMood = MutableStateFlow<MoodState?>(null)
+    val activeSessionPreMood: StateFlow<MoodState?> = _activeSessionPreMood.asStateFlow()
+
+    private val _showPostSessionMoodPrompt = MutableStateFlow(false)
+    val showPostSessionMoodPrompt: StateFlow<Boolean> = _showPostSessionMoodPrompt.asStateFlow()
+
+    private val _completedSessionMoodShift = MutableStateFlow<MoodLogEntity?>(null)
+    val completedSessionMoodShift: StateFlow<MoodLogEntity?> = _completedSessionMoodShift.asStateFlow()
+
+    val todaySchedule: StateFlow<WorryScheduleEntity?> = combine(
+        _schedules,
+        _currentUser
+    ) { scheduleList, user ->
+        val currentDayName = SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date())
+        scheduleList.find { it.dayOfWeek.equals(currentDayName, ignoreCase = true) }
+            ?: scheduleList.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // --- Voice Recording Flow ---
     private val audioRecorder = AudioRecorder(application)
@@ -149,6 +188,15 @@ class MainViewModel(
 
     private fun loadUserData(userId: String) {
         viewModelScope.launch {
+            val user = _currentUser.value
+            repository.initializeDefaultSchedules(
+                userId = userId,
+                defaultTime = user?.worryTime ?: "18:00",
+                defaultZone = user?.worryZone ?: "Living Room",
+                defaultDuration = user?.sessionDuration ?: 30
+            )
+        }
+        viewModelScope.launch {
             repository.getWorries(userId).collect {
                 _rawWorries.value = it
             }
@@ -156,6 +204,17 @@ class MainViewModel(
         viewModelScope.launch {
             repository.getWeeklyInsights(userId).collect {
                 _weeklyInsights.value = it
+            }
+        }
+        viewModelScope.launch {
+            repository.getSchedules(userId).collect {
+                _schedules.value = it
+            }
+        }
+        viewModelScope.launch {
+            repository.seedInitialMoodHistoryIfEmpty(userId)
+            repository.getMoodLogsFlow(userId).collect {
+                _moodLogs.value = it
             }
         }
     }
@@ -376,8 +435,133 @@ class MainViewModel(
             repository.updateUser(updated)
             _currentUser.value = updated
             
-            // Reschedule Alarm/Notification at updated time
-            NotificationScheduler.scheduleWorryTimeAlarm(getApplication(), worryTime)
+            // Reschedule Alarm/Notification at updated time with advance notice
+            NotificationScheduler.scheduleWorryTimeAlarm(
+                context = getApplication(),
+                timeString = worryTime,
+                advanceMinutes = 15,
+                zone = worryZone,
+                durationMinutes = duration
+            )
+        }
+    }
+
+    fun sendTestReminder() {
+        val user = _currentUser.value
+        val zone = user?.worryZone ?: "Living Room"
+        NotificationScheduler.sendTestNotification(
+            context = getApplication(),
+            advanceMinutes = 15,
+            zone = zone
+        )
+    }
+
+    // --- Daily Worry Schedule Operations (Room Database) ---
+    fun updateDaySchedule(schedule: WorryScheduleEntity) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            repository.saveSchedule(schedule.copy(userId = user.userId))
+            
+            // If updating today's day schedule, sync user.worryTime & alert
+            val currentDayName = SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date())
+            if (schedule.dayOfWeek.equals(currentDayName, ignoreCase = true)) {
+                val updatedUser = user.copy(
+                    worryTime = schedule.timeSlot,
+                    worryZone = schedule.worryZone,
+                    sessionDuration = schedule.durationMinutes
+                )
+                repository.updateUser(updatedUser)
+                _currentUser.value = updatedUser
+
+                if (schedule.isEnabled) {
+                    NotificationScheduler.scheduleWorryTimeAlarm(
+                        context = getApplication(),
+                        timeString = schedule.timeSlot,
+                        advanceMinutes = schedule.reminderMinutesBefore,
+                        zone = schedule.worryZone,
+                        durationMinutes = schedule.durationMinutes
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateDaySlot(
+        dayOfWeek: String,
+        timeSlot: String,
+        worryZone: String,
+        duration: Int,
+        isEnabled: Boolean,
+        reminderMinutes: Int = 5,
+        notes: String? = null
+    ) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val existing = _schedules.value.find { it.dayOfWeek.equals(dayOfWeek, ignoreCase = true) }
+            val dayOrder = when (dayOfWeek.lowercase()) {
+                "monday" -> 1
+                "tuesday" -> 2
+                "wednesday" -> 3
+                "thursday" -> 4
+                "friday" -> 5
+                "saturday" -> 6
+                "sunday" -> 7
+                else -> 1
+            }
+            val schedule = existing?.copy(
+                timeSlot = timeSlot,
+                worryZone = worryZone,
+                durationMinutes = duration,
+                isEnabled = isEnabled,
+                reminderMinutesBefore = reminderMinutes,
+                notes = notes
+            ) ?: WorryScheduleEntity(
+                scheduleId = "${user.userId}_${dayOfWeek.lowercase()}",
+                userId = user.userId,
+                dayOfWeek = dayOfWeek,
+                dayOrder = dayOrder,
+                timeSlot = timeSlot,
+                worryZone = worryZone,
+                durationMinutes = duration,
+                isEnabled = isEnabled,
+                reminderMinutesBefore = reminderMinutes,
+                notes = notes
+            )
+            updateDaySchedule(schedule)
+        }
+    }
+
+    fun toggleScheduleDayEnabled(dayOfWeek: String, isEnabled: Boolean) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val existing = _schedules.value.find { it.dayOfWeek.equals(dayOfWeek, ignoreCase = true) }
+            if (existing != null) {
+                updateDaySchedule(existing.copy(isEnabled = isEnabled))
+            }
+        }
+    }
+
+    fun applyScheduleToAllDays(timeSlot: String, worryZone: String, duration: Int) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            repository.applyTimeToAllDays(user.userId, timeSlot, worryZone, duration)
+            updateUserSetting(timeSlot, worryZone, duration)
+        }
+    }
+
+    fun applyScheduleToWeekdays(timeSlot: String, worryZone: String, duration: Int) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+            repository.applyTimeToDays(user.userId, weekdays, timeSlot, worryZone, duration)
+        }
+    }
+
+    fun applyScheduleToWeekends(timeSlot: String, worryZone: String, duration: Int) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            val weekends = listOf("Saturday", "Sunday")
+            repository.applyTimeToDays(user.userId, weekends, timeSlot, worryZone, duration)
         }
     }
 
@@ -386,8 +570,29 @@ class MainViewModel(
     }
 
     // --- Worry Time Session Engine ---
-    fun startWorrySession(durationMinutes: Int) {
+    fun startWorrySession(
+        durationMinutes: Int,
+        preMood: MoodState? = null,
+        preNote: String? = null
+    ) {
         stopWorrySession()
+        val user = _currentUser.value
+        val sessionId = UUID.randomUUID().toString()
+        _activeSessionId.value = sessionId
+        _activeSessionPreMood.value = preMood
+
+        if (user != null && preMood != null) {
+            viewModelScope.launch {
+                repository.logPreSessionMood(
+                    userId = user.userId,
+                    sessionId = sessionId,
+                    mood = preMood,
+                    durationMinutes = durationMinutes,
+                    note = preNote
+                )
+            }
+        }
+
         _sessionTotalDuration.value = durationMinutes
         _sessionTimeRemaining.value = durationMinutes * 60
         _sessionTimerActive.value = true
@@ -409,13 +614,67 @@ class MainViewModel(
                 _sessionTimeRemaining.value -= 1
             }
             _sessionTimerActive.value = false
+            if (_activeSessionPreMood.value != null) {
+                _showPostSessionMoodPrompt.value = true
+            }
         }
     }
 
     fun stopWorrySession() {
         timerJob?.cancel()
         timerJob = null
+        val hadTimer = _sessionTimerActive.value
         _sessionTimerActive.value = false
+        if (hadTimer && _activeSessionPreMood.value != null) {
+            _showPostSessionMoodPrompt.value = true
+        }
+    }
+
+    fun recordPostSessionMood(postMood: MoodState, postNote: String? = null) {
+        val sessionId = _activeSessionId.value ?: return
+        viewModelScope.launch {
+            val updated = repository.logPostSessionMood(sessionId, postMood, postNote)
+            _completedSessionMoodShift.value = updated
+            _showPostSessionMoodPrompt.value = false
+            _activeSessionPreMood.value = null
+            _activeSessionId.value = null
+        }
+    }
+
+    fun dismissPostSessionMoodPrompt() {
+        _showPostSessionMoodPrompt.value = false
+        _activeSessionPreMood.value = null
+        _activeSessionId.value = null
+    }
+
+    fun dismissCompletedSessionMoodShift() {
+        _completedSessionMoodShift.value = null
+    }
+
+    fun recordManualMoodEntry(
+        preMood: MoodState,
+        postMood: MoodState,
+        durationMinutes: Int = 30,
+        preNote: String? = null,
+        postNote: String? = null
+    ) {
+        val user = _currentUser.value ?: return
+        viewModelScope.launch {
+            repository.recordManualMoodEntry(
+                userId = user.userId,
+                preMood = preMood,
+                postMood = postMood,
+                durationMinutes = durationMinutes,
+                preNote = preNote,
+                postNote = postNote
+            )
+        }
+    }
+
+    fun deleteMoodLog(moodLog: MoodLogEntity) {
+        viewModelScope.launch {
+            repository.deleteMoodLog(moodLog)
+        }
     }
 
     // --- Weekly Insight Generation ---

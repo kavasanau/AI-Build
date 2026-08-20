@@ -60,5 +60,18 @@ class ExampleRobolectricTest {
     assertEquals(4, calm46.inhaleSec)
     assertEquals(6, calm46.exhaleSec)
   }
+
+  @Test
+  fun `verify notification channel creation and test notification trigger`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.util.NotificationScheduler.createNotificationChannel(context)
+    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+    val channel = notificationManager.getNotificationChannel(com.example.util.NotificationScheduler.CHANNEL_ID)
+    assertNotNull(channel)
+    assertEquals("Worry Time Gentle Reminders", channel.name)
+
+    // Trigger test reminder
+    com.example.util.NotificationScheduler.sendTestNotification(context, advanceMinutes = 15, zone = "Garden")
+  }
 }
 

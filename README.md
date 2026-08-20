@@ -41,13 +41,13 @@ The app is designed to degrade gracefully: if there's no Gemini API key configur
 | **Worry Inbox** | List of all parked worries with status: New, Reviewed, Action Planned, Resolved |
 | **Worry Session** | Daily sit-down with pre-session guided breathing regulation & timers to process worries |
 | **Weekly Reflection** | AI-generated weekly emotional summary and recurring themes, with a simple trend visualization |
-| **Settings** | Worry time, worry zone, session duration, notifications, dark mode |
+| **Settings** | Per-day Worry Time schedules (Room-persisted), custom worry zones, durations, advance reminders, presets, export, dark mode |
 
 ## Tech Stack
 
 - **Platform:** Android (Kotlin), Jetpack Compose + Material 3
 - **Architecture:** MVVM — `MainViewModel` driving Compose screens, `WorryRepository` mediating data
-- **Local storage:** Room database (`WorryEntity`, `WeeklyInsightEntity`, `UserEntity`)
+- **Local storage:** Room database (`WorryEntity`, `WorryScheduleEntity`, `WeeklyInsightEntity`, `UserEntity`)
 - **AI:** Google Gemini API (`gemini-3.5-flash`) via Retrofit + Moshi, called server-side through the Gemini API key
 - **Other:** Custom `AudioRecorder` for voice worries, `NotificationScheduler` for the daily worry-time reminder
 - **Testing:** Instrumented tests, Robolectric unit tests, screenshot testing scaffolding already in place

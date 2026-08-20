@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,11 +21,22 @@ import com.example.ui.screens.*
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.MainViewModelFactory
+import com.example.util.NotificationScheduler
 
 class MainActivity : ComponentActivity() {
+    private var latestIntentState = mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        latestIntentState.value = intent
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        NotificationScheduler.createNotificationChannel(this)
+        latestIntentState.value = intent
 
         val repository = (application as? WorryTimeApp)?.repository ?: run {
             // Safe fallback initialization to prevent ClassCastException crashes under test runners or unusual system states!
@@ -48,10 +60,14 @@ class MainActivity : ComponentActivity() {
             var selectedTab by remember { mutableStateOf(0) }
 
             // Handle incoming notification click actions
-            LaunchedEffect(intent) {
-                val actionToSession = intent.getBooleanExtra("navigate_to_session", false)
-                if (actionToSession) {
-                    selectedTab = 4 // Switch to Worry Reflection session tab automatically!
+            val incomingIntent by latestIntentState
+            LaunchedEffect(incomingIntent) {
+                val act = incomingIntent
+                if (act != null) {
+                    val actionToSession = act.getBooleanExtra("navigate_to_session", false)
+                    if (actionToSession) {
+                        selectedTab = 4 // Switch to Worry Reflection session tab automatically!
+                    }
                 }
             }
 

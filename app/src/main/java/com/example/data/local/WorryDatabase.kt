@@ -7,7 +7,9 @@ import androidx.room.RoomDatabase
     entities = [
         UserEntity::class,
         WorryEntity::class,
-        WeeklyInsightEntity::class
+        WeeklyInsightEntity::class,
+        WorryScheduleEntity::class,
+        MoodLogEntity::class
     ],
     version = 1,
     exportSchema = false

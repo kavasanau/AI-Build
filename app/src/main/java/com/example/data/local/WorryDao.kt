@@ -49,4 +49,60 @@ interface WorryDao {
 
     @Query("DELETE FROM weekly_insights WHERE userId = :userId")
     suspend fun deleteAllInsightsForUser(userId: String)
+
+    // Daily Worry Schedule Transactions
+    @Query("SELECT * FROM worry_schedules WHERE userId = :userId ORDER BY dayOrder ASC")
+    fun getSchedulesFlow(userId: String): Flow<List<WorryScheduleEntity>>
+
+    @Query("SELECT * FROM worry_schedules WHERE userId = :userId ORDER BY dayOrder ASC")
+    suspend fun getSchedules(userId: String): List<WorryScheduleEntity>
+
+    @Query("SELECT * FROM worry_schedules WHERE userId = :userId AND dayOfWeek = :dayOfWeek LIMIT 1")
+    suspend fun getScheduleForDay(userId: String, dayOfWeek: String): WorryScheduleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSchedule(schedule: WorryScheduleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSchedules(schedules: List<WorryScheduleEntity>)
+
+    @Update
+    suspend fun updateSchedule(schedule: WorryScheduleEntity)
+
+    @Delete
+    suspend fun deleteSchedule(schedule: WorryScheduleEntity)
+
+    @Query("DELETE FROM worry_schedules WHERE userId = :userId")
+    suspend fun deleteAllSchedulesForUser(userId: String)
+
+    // Mood Tracking Transactions
+    @Query("SELECT * FROM mood_logs WHERE userId = :userId ORDER BY timestamp DESC")
+    fun getMoodLogsFlow(userId: String): Flow<List<MoodLogEntity>>
+
+    @Query("SELECT * FROM mood_logs WHERE userId = :userId ORDER BY timestamp DESC")
+    suspend fun getMoodLogs(userId: String): List<MoodLogEntity>
+
+    @Query("SELECT * FROM mood_logs WHERE logId = :logId LIMIT 1")
+    suspend fun getMoodLogById(logId: String): MoodLogEntity?
+
+    @Query("SELECT * FROM mood_logs WHERE sessionId = :sessionId LIMIT 1")
+    suspend fun getMoodLogBySessionId(sessionId: String): MoodLogEntity?
+
+    @Query("SELECT * FROM mood_logs WHERE userId = :userId ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestMoodLog(userId: String): MoodLogEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMoodLog(moodLog: MoodLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMoodLogs(moodLogs: List<MoodLogEntity>)
+
+    @Update
+    suspend fun updateMoodLog(moodLog: MoodLogEntity)
+
+    @Delete
+    suspend fun deleteMoodLog(moodLog: MoodLogEntity)
+
+    @Query("DELETE FROM mood_logs WHERE userId = :userId")
+    suspend fun deleteAllMoodLogsForUser(userId: String)
 }
