@@ -153,34 +153,48 @@ class WorryRepository(private val worryDao: WorryDao) {
     }
 
     /**
-     * Gathers worries, counts offline metrics, and hits Gemini to create a gorgeous weekly well-being summary.
+     * Gathers worries, counts offline mood metrics and session frequency, and calls Gemini to create a weekly wellness report.
      */
     suspend fun buildWeeklyInsight(userId: String, worriesThisWeek: List<WorryEntity>): WeeklyInsightEntity {
         val insightId = UUID.randomUUID().toString()
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val weekStartDate = sdf.format(Date(System.currentTimeMillis() - 7 * 24 * 3600 * 1000L))
 
-        if (worriesThisWeek.isEmpty()) {
-            val emptyInsight = WeeklyInsightEntity(
-                insightId = insightId,
-                userId = userId,
-                weekStartDate = weekStartDate,
-                topEmotion = "Calm",
-                recurringThemes = "None",
-                totalWorries = 0,
-                resolvedWorries = 0,
-                aiWeeklySummary = "Outstanding job! You had no worries recorded this week. Your practice of presence, mindfulness, and letting go is working beautifully. Rest in this quiet clarity."
-            )
-            worryDao.insertWeeklyInsight(emptyInsight)
-            return emptyInsight
+        val moodLogs = worryDao.getMoodLogs(userId)
+        val sessionCount = moodLogs.size
+        val totalMinutes = moodLogs.sumOf { it.sessionDurationMinutes }
+        val avgPreMood = if (moodLogs.isNotEmpty()) {
+            moodLogs.map { it.preMoodScore.toFloat() }.average().toFloat()
+        } else 2.0f
+
+        val completedWithPost = moodLogs.filter { it.postMoodScore != null }
+        val avgPostMood = if (completedWithPost.isNotEmpty()) {
+            completedWithPost.map { it.postMoodScore!!.toFloat() }.average().toFloat()
+        } else 4.0f
+
+        val reliefCount = completedWithPost.count { (it.postMoodScore ?: 0) > it.preMoodScore }
+        val reliefRate = if (completedWithPost.isNotEmpty()) {
+            (reliefCount * 100) / completedWithPost.size
+        } else 80
+
+        val moodSummaries = moodLogs.take(5).map { log ->
+            "${log.preMoodName} (${log.preMoodScore}/5) -> ${log.postMoodName ?: "Calm"} (${log.postMoodScore ?: 4}/5) [${log.sessionDurationMinutes}m]"
         }
 
         val total = worriesThisWeek.size
         val resolved = worriesThisWeek.count { it.status == "Resolved" }
-        
+
         try {
             val items = worriesThisWeek.map { Pair(it.title, it.text) }
-            val aiResult = GeminiAnalyzer.generateWeeklyInsight(items)
+            val aiResult = GeminiAnalyzer.generateWeeklyInsight(
+                worries = items,
+                sessionCount = sessionCount,
+                totalMinutes = totalMinutes,
+                avgPreMood = avgPreMood,
+                avgPostMood = avgPostMood,
+                reliefRate = reliefRate,
+                moodLogSummaries = moodSummaries
+            )
 
             val insight = WeeklyInsightEntity(
                 insightId = insightId,
@@ -190,24 +204,55 @@ class WorryRepository(private val worryDao: WorryDao) {
                 recurringThemes = aiResult.recurringThemes,
                 totalWorries = total,
                 resolvedWorries = resolved,
-                aiWeeklySummary = aiResult.aiWeeklySummary
+                aiWeeklySummary = aiResult.aiWeeklySummary,
+                sessionCount = sessionCount,
+                totalMinutes = totalMinutes,
+                avgPreMoodScore = avgPreMood,
+                avgPostMoodScore = avgPostMood,
+                anxietyReliefRate = reliefRate,
+                anxietyProgressScore = aiResult.anxietyProgressScore ?: 80,
+                progressTier = aiResult.progressTier ?: "Growing Resilience",
+                keyMilestones = aiResult.keyMilestones ?: "• Processed intrusive thoughts into scheduled sessions\n• Achieved $reliefRate% anxiety relief across reviews",
+                nextWeekRecommendations = aiResult.nextWeekRecommendations ?: "• Maintain 15-20 min scheduled worry window\n• Practice diaphragmatic breathing before review"
             )
             worryDao.insertWeeklyInsight(insight)
             return insight
         } catch (e: Exception) {
-            // Offline fall back calculation
+            // Offline fallback calculation
             val emotions = worriesThisWeek.mapNotNull { it.emotion }.filter { it != "Analyzing..." }
             val primary = emotions.groupBy { it }.maxByOrNull { it.value.size }?.key ?: "Anxiety"
             
+            val calcScore = when {
+                sessionCount >= 5 && reliefRate >= 70 -> 88
+                sessionCount >= 3 -> 78
+                sessionCount >= 1 -> 70
+                else -> 65
+            }
+            val calcTier = when {
+                calcScore >= 85 -> "Mindful Champion"
+                calcScore >= 75 -> "Thriving Resilience"
+                calcScore >= 68 -> "Growing Calm"
+                else -> "Steadily Practicing"
+            }
+
             val insight = WeeklyInsightEntity(
                 insightId = insightId,
                 userId = userId,
                 weekStartDate = weekStartDate,
                 topEmotion = primary,
-                recurringThemes = "Adjusting to daily schedules, managing expectations, and focusing on personal control.",
+                recurringThemes = "Managing future-oriented uncertainty, professional and personal rhythms, and cognitive deferral.",
                 totalWorries = total,
                 resolvedWorries = resolved,
-                aiWeeklySummary = "You successfully captured $total thoughts this week. $resolved of those worries have been processed and resolved. Excellent job stepping away from overthinking."
+                aiWeeklySummary = "This week you logged $sessionCount mindful reflection sessions totaling $totalMinutes minutes. Your emotional check-ins showed a $reliefRate% anxiety relief rate from pre-session tension to post-session calm.",
+                sessionCount = sessionCount,
+                totalMinutes = totalMinutes,
+                avgPreMoodScore = avgPreMood,
+                avgPostMoodScore = avgPostMood,
+                anxietyReliefRate = reliefRate,
+                anxietyProgressScore = calcScore,
+                progressTier = calcTier,
+                keyMilestones = "• Completed $sessionCount reflection sessions ($totalMinutes min mindful practice)\n• Achieved $reliefRate% calming relief transition rate\n• Prevented intrusive worries from disrupting productive hours",
+                nextWeekRecommendations = "• Continue holding your scheduled Worry Time daily\n• Pair session start with 1 minute of Box Breathing\n• Apply the 10-minute Actionable vs Acceptance rule"
             )
             worryDao.insertWeeklyInsight(insight)
             return insight

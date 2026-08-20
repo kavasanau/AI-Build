@@ -677,14 +677,66 @@ class MainViewModel(
         }
     }
 
+    private val _isGeneratingWellnessReport = MutableStateFlow(false)
+    val isGeneratingWellnessReport: StateFlow<Boolean> = _isGeneratingWellnessReport.asStateFlow()
+
     // --- Weekly Insight Generation ---
     fun triggerWeeklyReflection() {
+        generateWeeklyWellnessReport()
+    }
+
+    fun generateWeeklyWellnessReport() {
         val user = _currentUser.value ?: return
         viewModelScope.launch {
-            // Count worries recorded in last 7 days
-            val currentWorries = _rawWorries.value
-            repository.buildWeeklyInsight(user.userId, currentWorries)
+            _isGeneratingWellnessReport.value = true
+            try {
+                val currentWorries = _rawWorries.value
+                repository.buildWeeklyInsight(user.userId, currentWorries)
+            } finally {
+                _isGeneratingWellnessReport.value = false
+            }
         }
+    }
+
+    fun shareWeeklyWellnessReport(context: Context, insight: WeeklyInsightEntity) {
+        val reportText = buildString {
+            appendLine("🌿 Weekly Mental Wellness & Anxiety Progress Report")
+            appendLine("Period: ${insight.weekStartDate}")
+            appendLine("Anxiety Progress Score: ${insight.anxietyProgressScore}/100 (${insight.progressTier})")
+            appendLine()
+            appendLine("📊 Session Consistency & Frequency:")
+            appendLine("• Completed Worry Sessions: ${insight.sessionCount}")
+            appendLine("• Total Mindful Reflection: ${insight.totalMinutes} minutes")
+            appendLine("• Anxiety Relief Success Rate: ${insight.anxietyReliefRate}%")
+            appendLine("• Average Emotional Shift: ${"%.1f".format(insight.avgPreMoodScore)}/5 (Pre) ➔ ${"%.1f".format(insight.avgPostMoodScore)}/5 (Post)")
+            appendLine()
+            appendLine("🧠 Cognitive & Thought Management:")
+            appendLine("• Total Parked Worries: ${insight.totalWorries}")
+            appendLine("• Resolved Concerns: ${insight.resolvedWorries}")
+            appendLine("• Dominant Emotion: ${insight.topEmotion}")
+            appendLine("• Recurring Themes: ${insight.recurringThemes}")
+            appendLine()
+            appendLine("🌱 Key Milestones:")
+            appendLine(insight.keyMilestones.ifBlank { "• Successfully deferred intrusive daytime worries\n• Increased post-session calmness" })
+            appendLine()
+            appendLine("💡 CBT Recommendations For Next Week:")
+            appendLine(insight.nextWeekRecommendations.ifBlank { "• Continue daily 15-min scheduled reflection\n• Pair session with 1-min grounding" })
+            appendLine()
+            appendLine("📝 Executive Clinical Synthesis:")
+            appendLine(insight.aiWeeklySummary)
+            appendLine()
+            appendLine("— Generated with Worry Time Mindfulness App")
+        }
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Weekly Wellness & Anxiety Progress Report")
+            putExtra(Intent.EXTRA_TEXT, reportText)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share Weekly Wellness Report")
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
     }
 
     // --- Data Export (CSV/JSON Shares) ---

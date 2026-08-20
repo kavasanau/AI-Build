@@ -13,5 +13,15 @@ data class WeeklyInsightEntity(
     val totalWorries: Int,
     val resolvedWorries: Int,
     val aiWeeklySummary: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sessionCount: Int = 0,
+    val totalMinutes: Int = 0,
+    val avgPreMoodScore: Float = 0f,
+    val avgPostMoodScore: Float = 0f,
+    val anxietyReliefRate: Int = 0,
+    val anxietyProgressScore: Int = 0,
+    val progressTier: String = "Growing Resilience",
+    val keyMilestones: String = "",
+    val nextWeekRecommendations: String = ""
 )
+

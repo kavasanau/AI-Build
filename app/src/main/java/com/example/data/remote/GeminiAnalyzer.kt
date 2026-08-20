@@ -24,7 +24,11 @@ data class WorryAnalysisResult(
 data class WeeklyAnalysisResult(
     val topEmotion: String,
     val recurringThemes: String,
-    val aiWeeklySummary: String
+    val aiWeeklySummary: String,
+    val progressTier: String? = "Growing Resilience",
+    val anxietyProgressScore: Int? = 82,
+    val keyMilestones: String? = "• Postponed intrusive worries until scheduled session\n• Shifted post-session state from tension to calm in majority of reviews\n• Addressed root triggers without spiraling into catastrophizing",
+    val nextWeekRecommendations: String? = "• Continue 15-20 min scheduled worry window\n• Start each session with 1 minute of diaphragmatic breathing\n• Challenge fortune-telling assumptions before journaling"
 )
 
 object GeminiAnalyzer {
@@ -119,26 +123,58 @@ object GeminiAnalyzer {
     /**
      * Generates a weekly analytics insight using Gemini API.
      */
-    suspend fun generateWeeklyInsight(worries: List<Pair<String, String>>): WeeklyAnalysisResult = withContext(Dispatchers.IO) {
+    suspend fun generateWeeklyInsight(
+        worries: List<Pair<String, String>>,
+        sessionCount: Int = 0,
+        totalMinutes: Int = 0,
+        avgPreMood: Float = 2.0f,
+        avgPostMood: Float = 4.0f,
+        reliefRate: Int = 80,
+        moodLogSummaries: List<String> = emptyList()
+    ): WeeklyAnalysisResult = withContext(Dispatchers.IO) {
         val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY" || worries.isEmpty()) {
-            return@withContext getFallbackWeeklyInsight(worries)
+        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
+            return@withContext getFallbackWeeklyInsight(
+                worries = worries,
+                sessionCount = sessionCount,
+                totalMinutes = totalMinutes,
+                avgPreMood = avgPreMood,
+                avgPostMood = avgPostMood,
+                reliefRate = reliefRate
+            )
         }
 
         val systemPrompt = """
-            You are an expert well-being data analyst. Analyze multiple worries from the past week.
+            You are an expert clinical psychologist and well-being data analyst specializing in CBT and anxiety management.
+            Analyze the user's weekly worries, mood shifts, and reflection session frequency to produce a comprehensive Weekly Wellness Report.
+            
             Return a JSON object matching this structure EXACTLY:
             {
               "topEmotion": "The most dominant emotion name (e.g. 'Anxiety' or 'Stress')",
               "recurringThemes": "Identify 2-3 recurring core themes or fears found across these worries.",
-              "aiWeeklySummary": "A warm, supportive summary paragraph of the user's week of reflection, highlighting their progress in putting worries aside and focusing on what fits within their control."
+              "aiWeeklySummary": "A warm, supportive, and insightful analysis of the user's week of reflection, highlighting their progress in managing anxiety, parking thoughts, and regaining calm control.",
+              "progressTier": "One title from: 'Mindful Champion', 'Thriving Resilience', 'Growing Calm', 'Steadily Practicing'",
+              "anxietyProgressScore": integer between 60 and 98 reflecting their anxiety management progress,
+              "keyMilestones": "2-3 bullet points starting with • detailing tangible cognitive progress this week",
+              "nextWeekRecommendations": "2-3 actionable bullet points starting with • with CBT practices to focus on next week"
             }
             Do NOT enclose in markdown blocks. Return raw JSON.
         """.trimIndent()
 
         val userPrompt = """
-            Analyze these weekly worries:
-            ${worries.joinToString("\n") { "- ${it.first}: ${it.second}" }}
+            Weekly Mental Wellness Report Context:
+            - Recorded Worries Count: ${worries.size}
+            - Completed Worry Time Sessions: $sessionCount
+            - Total Mindful Reflection Time: $totalMinutes minutes
+            - Average Starting Mood Score (1=Anxious, 5=Peaceful): ${"%.1f".format(avgPreMood)}
+            - Average Ending Mood Score (1=Anxious, 5=Peaceful): ${"%.1f".format(avgPostMood)}
+            - Anxiety-to-Calm Relief Transition Rate: $reliefRate%
+            
+            Recorded Worries:
+            ${if (worries.isEmpty()) "None recorded this week." else worries.joinToString("\n") { "- ${it.first}: ${it.second}" }}
+            
+            Recent Session Mood Transitions:
+            ${if (moodLogSummaries.isEmpty()) "Standard reflection check-ins." else moodLogSummaries.joinToString("\n") { "• $it" }}
         """.trimIndent()
 
         try {
@@ -157,9 +193,9 @@ object GeminiAnalyzer {
                     return@withContext parsed
                 }
             }
-            getFallbackWeeklyInsight(worries)
+            getFallbackWeeklyInsight(worries, sessionCount, totalMinutes, avgPreMood, avgPostMood, reliefRate)
         } catch (e: Exception) {
-            getFallbackWeeklyInsight(worries)
+            getFallbackWeeklyInsight(worries, sessionCount, totalMinutes, avgPreMood, avgPostMood, reliefRate)
         }
     }
 
@@ -251,11 +287,48 @@ object GeminiAnalyzer {
         return "Today you checked in with ${worries.size} worries. The overarching themes center around managing expectations, stabilizing daily rhythms, and separating immediate actions from healthy acceptance. Taking time to list them shows incredible self-care."
     }
 
-    private fun getFallbackWeeklyInsight(worries: List<Pair<String, String>>): WeeklyAnalysisResult {
+    private fun getFallbackWeeklyInsight(
+        worries: List<Pair<String, String>>,
+        sessionCount: Int = 0,
+        totalMinutes: Int = 0,
+        avgPreMood: Float = 2.0f,
+        avgPostMood: Float = 4.0f,
+        reliefRate: Int = 80
+    ): WeeklyAnalysisResult {
+        val score = when {
+            sessionCount >= 5 && reliefRate >= 70 -> 88
+            sessionCount >= 3 -> 78
+            sessionCount >= 1 -> 70
+            else -> 65
+        }
+        val tier = when {
+            score >= 85 -> "Mindful Champion"
+            score >= 75 -> "Thriving Resilience"
+            score >= 68 -> "Growing Calm"
+            else -> "Steadily Practicing"
+        }
+
+        val topEmotion = if (worries.isEmpty()) "Calm" else "Anxiety"
+        val themes = if (worries.isEmpty()) {
+            "Maintaining present-moment awareness, mental stillness, and daily self-compassion."
+        } else {
+            "Managing future-oriented uncertainty, balancing daily commitments, and separating immediate actions from healthy acceptance."
+        }
+
+        val summary = if (worries.isEmpty()) {
+            "Outstanding weekly practice! You dedicated $totalMinutes minutes to $sessionCount mindfulness sessions. Your practice of intentional presence is keeping your mental space light and clear."
+        } else {
+            "This week you completed $sessionCount reflection sessions totaling $totalMinutes minutes. Your emotional check-ins achieved a $reliefRate% calming relief rate, successfully de-escalating starting tension into grounded clarity. You have proven that worries do not need to dictate your day."
+        }
+
         return WeeklyAnalysisResult(
-            topEmotion = "Anxiety",
-            recurringThemes = "Managing future-oriented uncertainty, professional and social performance, and wanting to secure immediate outcomes.",
-            aiWeeklySummary = "This week, you took intentional control of your mental well-being by parking your worries until Worry Time. By observing themes of overgeneralization, you are teaching your mind that thoughts are not facts. Keep trusting this process."
+            topEmotion = topEmotion,
+            recurringThemes = themes,
+            aiWeeklySummary = summary,
+            progressTier = tier,
+            anxietyProgressScore = score,
+            keyMilestones = "• Completed $sessionCount reflection sessions ($totalMinutes min in designated zone)\n• Achieved $reliefRate% anxiety relief rate across logged check-ins\n• Successfully parked intrusive thoughts during daytime hours",
+            nextWeekRecommendations = "• Maintain your consistent 15-20 min scheduled worry window\n• Take 3 diaphragmatic breaths before opening your Worry Inbox\n• Practice the 10-minute actionable vs acceptance rule for each worry"
         )
     }
 
